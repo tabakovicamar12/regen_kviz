@@ -1,0 +1,26 @@
+# backend
+backend/.aws-sam/
+backend/bootstrap
+*.exe
+
+# frontend
+frontend/node_modules/
+frontend/.expo/
+frontend/dist/
+frontend/.env
+frontend/.env*.local
+
+# local tooling
+.impeccable/
+.claude/
+.DS_Store
+
+# secrets and local deploy state
+.env*
+!.env.example
+.vercel/
+
+# design scratch files
+regions.json
+assets/plates/
+frontend/AGENTS.md

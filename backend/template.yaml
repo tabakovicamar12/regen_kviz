@@ -1,0 +1,100 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Regen kviz - Go API on AWS Lambda + API Gateway (HTTP API) + DynamoDB
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: Frontend origin for CORS, e.g. https://regen-kviz.vercel.app
+  AiSelector:
+    Type: String
+    Default: "off"
+    AllowedValues: [bedrock, "off"]
+    Description: bedrock = Claude chooses follow-ups and result order; off = rules only
+  BedrockRegion:
+    Type: String
+    Default: eu-central-1
+  BedrockModel:
+    Type: String
+    Default: anthropic.claude-opus-5-5
+  SessionTtlHours:
+    Type: Number
+    Default: 48
+
+Globals:
+  Function:
+    Runtime: provided.al2023
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+
+Resources:
+  QuizTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  QuizApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        AllowHeaders: [Content-Type]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 20
+
+  QuizFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: go1.x
+    Properties:
+      CodeUri: cmd/lambda
+      Handler: bootstrap
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref QuizTable
+          AI_SELECTOR: !Ref AiSelector
+          BEDROCK_REGION: !Ref BedrockRegion
+          BEDROCK_MODEL: !Ref BedrockModel
+          SESSION_TTL_HOURS: !Ref SessionTtlHours
+      LoggingConfig:
+        LogGroup: !Ref QuizLogs
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref QuizTable
+        - Statement:
+            - Effect: Allow
+              Action: bedrock-mantle:CreateInference
+              Resource: "*"
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuizApi
+            Path: /{proxy+}
+            Method: ANY
+
+  QuizLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+Outputs:
+  ApiUrl:
+    Description: Set this as EXPO_PUBLIC_API_URL in the frontend
+    Value: !Sub "https://${QuizApi}.execute-api.${AWS::Region}.amazonaws.com"

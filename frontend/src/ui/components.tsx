@@ -1,0 +1,541 @@
+import { Image } from 'expo-image';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ImageSourcePropType,
+} from 'react-native';
+import type { Option } from '../quiz/types';
+import { Check, Info } from './icons';
+import { color, font, radius, useScale } from './theme';
+
+// ------------------------------------------------------------------ motion
+
+/** Web QA: `?still` in the URL freezes motion (for reproducible screenshots). */
+const stillParam =
+  Platform.OS === 'web' && typeof window !== 'undefined' && /[?&]still\b/.test(window.location.search);
+
+export function useReduceMotion() {
+  const [reduce, setReduce] = useState(stillParam);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((r) => setReduce(r || stillParam))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (r) => setReduce(r || stillParam));
+    return () => sub.remove();
+  }, []);
+  return reduce;
+}
+
+const native = Platform.OS !== 'web';
+/** CSS transitions for press/hover on web, off with reduce-motion (and in ?still captures). */
+export const webTransitions = Platform.OS === 'web' && !stillParam && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const easeOut = Easing.bezier(0.16, 1, 0.3, 1);
+
+/**
+ * The scene above the question. When the image changes (another answer),
+ * the new picture fades in over the old one and settles with a small "settle" (1.03 → 1).
+ * At rest the character breathes gently (±2 pt) – subtle, and switched off with reduce-motion.
+ */
+export function Illustration({
+  source,
+  width,
+  height,
+  label,
+}: {
+  source: number;
+  width: number;
+  height: number;
+  label: string;
+}) {
+  const reduce = useReduceMotion();
+  const [layers, setLayers] = useState([{ key: 0, source }]);
+  const fade = useRef(new Animated.Value(1)).current;
+  const breathe = useRef(new Animated.Value(0)).current;
+  const keyRef = useRef(0);
+
+  useEffect(() => {
+    if (layers[layers.length - 1].source === source) return;
+    keyRef.current += 1;
+    setLayers((l) => [l[l.length - 1], { key: keyRef.current, source }]);
+    fade.setValue(reduce ? 1 : 0);
+    Animated.timing(fade, { toValue: 1, duration: 420, easing: easeOut, useNativeDriver: native }).start(() =>
+      setLayers((l) => l.slice(-1)),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
+
+  useEffect(() => {
+    if (reduce) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+        Animated.timing(breathe, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduce, breathe]);
+
+  const translateY = breathe.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
+
+  return (
+    <View
+      style={{ width, height, alignSelf: 'center' }}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={label}
+    >
+      {layers.map((layer, i) => {
+        const top = i === layers.length - 1 && layers.length > 1;
+        const scale = top ? fade.interpolate({ inputRange: [0, 1], outputRange: [1.03, 1] }) : 1;
+        return (
+          <Animated.View
+            key={layer.key}
+            style={[
+              StyleSheet.absoluteFill,
+              { opacity: top ? fade : 1, transform: [{ translateY }, { scale }] },
+            ]}
+          >
+            <Image source={layer.source} style={{ width, height }} contentFit="contain" transition={0} />
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Content enters once per question: from an already legible state (0.55) and 14 pt lower, exponential ease-out. */
+export function Enter({ children, id, style }: { children: React.ReactNode; id: string; style?: object }) {
+  const reduce = useReduceMotion();
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduce) return;
+    v.setValue(0);
+    Animated.timing(v, { toValue: 1, duration: 380, easing: easeOut, useNativeDriver: native }).start();
+  }, [id, reduce, v]);
+  return (
+    <Animated.View
+      style={[
+        style,
+        { opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) },
+        { transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+// ------------------------------------------------------------------ progress
+
+export function ProgressBar({ value, label }: { value: number; label: string }) {
+  const { px } = useScale();
+  const reduce = useReduceMotion();
+  const w = useRef(new Animated.Value(value)).current;
+  useEffect(() => {
+    if (reduce) return w.setValue(value);
+    Animated.timing(w, { toValue: value, duration: 500, easing: easeOut, useNativeDriver: false }).start();
+  }, [value, w, reduce]);
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+      style={{ height: px(11), borderRadius: radius.pill, backgroundColor: color.track, overflow: 'hidden' }}
+    >
+      <Animated.View
+        style={{
+          height: '100%',
+          borderRadius: radius.pill,
+          backgroundColor: color.indigo,
+          width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+        }}
+      />
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ scale (ordinal answers)
+
+export function ScaleInput({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: Option[];
+  value: string | undefined;
+  onChange: (id: string) => void;
+  label: string;
+}) {
+  const { px, width } = useScale();
+  const idx = options.findIndex((o) => o.id === value);
+  const n = options.length;
+  const reduce = useReduceMotion();
+  const pos = useRef(new Animated.Value(Math.max(idx, 0))).current;
+  useEffect(() => {
+    if (idx < 0) return;
+    if (reduce) return pos.setValue(idx);
+    Animated.spring(pos, { toValue: idx, useNativeDriver: false, friction: 9, tension: 90 }).start();
+  }, [idx, pos, reduce]);
+
+  // Geometry from the comp: the row reaches 22 pt past the content edge, each answer is an
+  // equal column (dot + label), and the whole column is the touch target.
+  const bleed = px(22);
+  const rowW = width - px(64) + 2 * bleed;
+  const col = rowW / n;
+  const first = col / 2;
+  const span = col * (n - 1);
+  const rowH = px(44); // height of the track row; the dot sits in its centre
+  const knob = px(38);
+  const dot = px(14);
+  const knobLeft = pos.interpolate({ inputRange: [0, n - 1], outputRange: [first - knob / 2, first + span - knob / 2] });
+  const fillW = pos.interpolate({ inputRange: [0, n - 1], outputRange: [0, span] });
+
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ marginHorizontal: -bleed }}>
+      {/* track + fill (decoration, does not take touches) */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: first, top: rowH / 2 - px(2.5), width: span, height: px(5), borderRadius: px(3), backgroundColor: color.track }} />
+      {idx >= 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={{ position: 'absolute', left: first, top: rowH / 2 - px(2.5), width: fillW, height: px(5), borderRadius: px(3), backgroundColor: color.indigo }}
+        />
+      )}
+
+      <View style={{ flexDirection: 'row' }}>
+        {options.map((o) => {
+          const selected = o.id === value;
+          return (
+            <ScaleStop
+              key={o.id}
+              label={o.label}
+              selected={selected}
+              onPress={() => onChange(o.id)}
+              width={col}
+              rowH={rowH}
+              dot={dot}
+            />
+          );
+        })}
+      </View>
+
+      {idx >= 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: rowH / 2 - knob / 2,
+            left: knobLeft,
+            width: knob,
+            height: knob,
+            borderRadius: knob / 2,
+            backgroundColor: color.white,
+            borderWidth: px(4),
+            borderColor: color.indigo,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: color.indigo,
+            shadowOpacity: 0.22,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 3 },
+            elevation: 3,
+          }}
+        >
+          <View style={{ width: knob * 0.5, height: knob * 0.5, borderRadius: knob, backgroundColor: color.indigo }} />
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * One answer on the scale: the whole column (dot + label) is the touch target.
+ * Press/hover feedback is a halo around the dot that eases in (80 ms) and out (220 ms),
+ * so it is visible even on a quick tap; instant with reduce-motion.
+ */
+function ScaleStop({
+  label,
+  selected,
+  onPress,
+  width,
+  rowH,
+  dot,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  width: number;
+  rowH: number;
+  dot: number;
+}) {
+  const { px } = useScale();
+  const reduce = useReduceMotion();
+  const p = useRef(new Animated.Value(0)).current; // 0 rest · 0.5 hover · 1 pressed
+  const to = (v: number, ms: number) => (reduce ? p.setValue(v) : Animated.timing(p, { toValue: v, duration: ms, easing: easeOut, useNativeDriver: native }).start());
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => to(1, 80)}
+      onPressOut={() => to(0, 220)}
+      onHoverIn={() => !selected && to(0.5, 120)}
+      onHoverOut={() => to(0, 180)}
+      accessibilityRole="radio"
+      accessibilityState={{ selected, checked: selected }}
+      accessibilityLabel={label}
+      style={{ width, minHeight: px(84), alignItems: 'center', borderRadius: px(18) }}
+    >
+      <View style={{ height: rowH, width: rowH, alignItems: 'center', justifyContent: 'center' }}>
+        <Animated.View
+          style={{
+            position: 'absolute',
+            width: rowH,
+            height: rowH,
+            borderRadius: rowH / 2,
+            backgroundColor: color.indigo,
+            opacity: p.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.07, 0.15] }),
+            transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }],
+          }}
+        />
+        <Animated.View
+          style={{
+            width: dot,
+            height: dot,
+            borderRadius: dot / 2,
+            backgroundColor: color.stop,
+            transform: [{ scale: p.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.1, 1.3] }) }],
+          }}
+        />
+      </View>
+      <Text
+        style={{
+          marginTop: px(7),
+          fontFamily: selected ? font.bold : font.regular,
+          fontSize: px(18),
+          lineHeight: px(24),
+          color: selected ? color.ink : color.inkSoft,
+          textAlign: 'center',
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ list (categorical answers)
+
+export function ChoiceList({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: Option[];
+  value: string | undefined;
+  onChange: (id: string) => void;
+  label: string;
+}) {
+  const { px } = useScale();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: px(10) }}>
+      {options.map((o) => {
+        const selected = o.id === value;
+        return (
+          <Pressable
+            key={o.id}
+            onPress={() => onChange(o.id)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected, checked: selected }}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.row,
+              {
+                borderRadius: px(18),
+                minHeight: Math.max(56, px(62)),
+                paddingHorizontal: px(20),
+                borderColor: selected ? color.indigo : hovered || pressed ? '#C9C3EA' : color.border, // always 2 px: the content does not shift on selection
+                borderWidth: 2,
+                backgroundColor: selected ? color.selectedBg : pressed ? '#F1EFFB' : hovered ? '#FAF9FE' : color.card,
+                transform: [{ scale: pressed ? 0.99 : 1 }],
+              },
+              webTransitions && ({ transitionProperty: 'background-color, border-color, transform', transitionDuration: '140ms', cursor: 'pointer' } as object),
+            ]}
+          >
+            <Text style={{ flex: 1, fontFamily: selected ? font.semibold : font.medium, fontSize: px(18), color: color.ink }}>
+              {o.label}
+            </Text>
+            <View
+              style={{
+                width: px(26),
+                height: px(26),
+                borderRadius: px(13),
+                borderWidth: selected ? 0 : 2,
+                borderColor: color.stop,
+                backgroundColor: selected ? color.indigo : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {selected && <Check size={px(16)} color={color.white} />}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ note, button, disclaimer
+
+export function NoteCard({ children }: { children: string }) {
+  const { px } = useScale();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: px(14),
+        backgroundColor: color.note,
+        borderRadius: px(radius.card),
+        paddingVertical: px(26),
+        paddingHorizontal: px(22),
+      }}
+    >
+      <Info size={px(26)} color="#4A3AB4" />
+      <Text style={{ flex: 1, fontFamily: font.regular, fontSize: px(18), lineHeight: px(25), color: color.noteInk }}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+export function PrimaryButton({
+  label,
+  onPress,
+  disabled,
+  loading,
+  icon,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  icon?: React.ReactNode;
+}) {
+  const { px } = useScale();
+  const inactive = disabled || loading;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={inactive}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.button,
+        {
+          borderRadius: px(radius.control),
+          height: Math.max(54, px(66)),
+          backgroundColor: inactive
+            ? '#C4C0E0'
+            : pressed
+              ? color.indigoPressed
+              : hovered
+                ? color.indigoHover
+                : color.indigo,
+          // a soft indigo shadow lifts the action; pressing "pushes" it into the page
+          shadowColor: color.indigo,
+          shadowOpacity: inactive ? 0 : pressed ? 0.1 : hovered ? 0.24 : 0.16,
+          shadowRadius: pressed ? 4 : 10,
+          shadowOffset: { width: 0, height: pressed ? 1 : 4 },
+          elevation: inactive ? 0 : pressed ? 2 : 6,
+          transform: [{ translateY: pressed && !inactive ? 1.5 : 0 }, { scale: pressed && !inactive ? 0.985 : 1 }],
+        },
+        webTransitions && ({ transitionProperty: 'background-color, box-shadow, transform', transitionDuration: '160ms', cursor: inactive ? 'default' : 'pointer' } as object),
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={color.white} />
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: px(10) }}>
+          {icon}
+          <Text style={{ fontFamily: font.semibold, fontSize: px(22), color: color.white }}>{label}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export function SecondaryButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const { px } = useScale();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.button,
+        {
+          borderRadius: px(radius.control),
+          height: Math.max(52, px(60)),
+          backgroundColor: pressed ? color.selectedBg : hovered ? '#F1EFFB' : color.card,
+          borderWidth: 1.5,
+          borderColor: hovered || pressed ? '#C9C3EA' : color.border,
+          transform: [{ scale: pressed ? 0.985 : 1 }],
+        },
+        webTransitions && ({ transitionProperty: 'background-color, border-color, transform', transitionDuration: '160ms', cursor: 'pointer' } as object),
+      ]}
+    >
+      <Text style={{ fontFamily: font.semibold, fontSize: px(19), color: color.indigo }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Disclaimer({ long }: { long?: boolean }) {
+  const { px } = useScale();
+  return (
+    <Text
+      style={{
+        fontFamily: font.regular,
+        fontSize: px(long ? 15 : 16.5),
+        lineHeight: px(long ? 21 : 22),
+        color: color.inkSoft,
+        textAlign: 'center',
+      }}
+    >
+      {long
+        ? 'Kviz je informativen in ne nadomešča zdravniškega nasveta. Ne zbiramo osebnih podatkov – odgovori so shranjeni pod naključno, anonimno oznako seje.'
+        : 'Ni zdravniški nasvet · brez osebnih podatkov'}
+    </Text>
+  );
+}
+
+export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { px } = useScale();
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{ backgroundColor: color.errorBg, borderRadius: px(16), padding: px(16), flexDirection: 'row', alignItems: 'center', gap: px(12) }}
+    >
+      <Text style={{ flex: 1, fontFamily: font.medium, fontSize: px(16), color: color.error }}>{message}</Text>
+      {onRetry && (
+        <Pressable onPress={onRetry} accessibilityRole="button" hitSlop={10}>
+          <Text style={{ fontFamily: font.semibold, fontSize: px(16), color: color.error, textDecorationLine: 'underline' }}>
+            Poskusi znova
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', borderRadius: 18 },
+  button: { borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
+});
