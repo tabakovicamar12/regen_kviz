@@ -202,6 +202,23 @@ Ena tabela, ključ `pk`:
 
 Na Vercelu teče **PostgreSQL (Neon)**, ker DynamoDB zunaj AWS ni na voljo, Neon pa ima brezplačen nivo in se poveže prek Vercela. Model je enak: tabela `quiz_sessions` (vrstica na sejo, stolpec `version` za optimistično zaklepanje `UPDATE ... WHERE version = $n`) in `quiz_choices` (`INSERT ... ON CONFLICT`, prva izbira zmaga). Ker Postgres nima TTL, se potekle seje ob branju ne vrnejo in se občasno pobrišejo. Povezava gre prek Neonovega poolerja, kar ustreza kratkoživim funkcijam.
 
+```mermaid
+erDiagram
+    quiz_sessions {
+        text id PK "naključni ID seje"
+        jsonb data "revision, answers, picks, createdAt, expiresAt"
+        integer version "optimistično zaklepanje"
+        timestamptz expires_at "48 h"
+    }
+    quiz_choices {
+        text key PK "v1:<reža ali result>:<odgovori>"
+        text value "prva zapisana izbira"
+    }
+    quiz_sessions }o--o{ quiz_choices : "logično prek ključa iz odgovorov, brez FK"
+```
+
+Podroben opis tabel, primer zapisa in preslikava v DynamoDB: [`docs/baza.md`](docs/baza.md).
+
 ### Zasebnost
 
 - Ni računov, imen, e-pošte, starosti ali lokacije; ID seje je naključen (128 bitov) in nima povezave z osebo.
