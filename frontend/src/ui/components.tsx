@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -39,50 +39,93 @@ const native = Platform.OS !== 'web';
 export const webTransitions = Platform.OS === 'web' && !stillParam && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 const easeOut = Easing.bezier(0.16, 1, 0.3, 1);
 
+const SCENE_FADE = 160;
+
+/** One stacked picture. It stays mounted while hidden, so showing it again needs no loading or decoding. */
+function Scene({
+  source,
+  visible,
+  reduce,
+  onReady,
+  onGone,
+}: {
+  source: number;
+  visible: boolean;
+  reduce: boolean;
+  onReady: (source: number) => void;
+  onGone: (source: number) => void;
+}) {
+  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  useEffect(() => {
+    if (!native) return;
+    const anim = Animated.timing(opacity, { toValue: visible ? 1 : 0, duration: reduce ? 0 : SCENE_FADE, easing: easeOut, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [visible, reduce, opacity]);
+  useEffect(() => () => onGone(source), [source, onGone]);
+
+  // 0.001 instead of 0 on web: browsers skip painting (and decoding) fully transparent layers
+  const webStyle = {
+    opacity: visible ? 1 : 0.001,
+    willChange: 'opacity',
+    ...(webTransitions && !reduce ? { transitionProperty: 'opacity', transitionDuration: `${SCENE_FADE}ms`, transitionTimingFunction: 'ease-out' } : null),
+  } as object;
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, native ? { opacity } : webStyle]}>
+      <Image
+        source={source}
+        style={StyleSheet.absoluteFill}
+        contentFit="contain"
+        transition={0}
+        loading="eager"
+        priority={visible ? 'high' : 'normal'}
+        onLoad={() => onReady(source)}
+        onError={() => onReady(source)}
+      />
+    </Animated.View>
+  );
+}
+
 /**
- * The scene above the question. When the image changes (another answer),
- * the new picture fades in over the old one and settles with a small "settle" (1.02 → 1).
- * The fade starts only once the new picture has loaded, so a tap never shows a pause and then a jump.
+ * The scene above the question. All `scenes` of the question are mounted up front and stacked,
+ * so another answer only cross-fades two pictures that are already decoded.
+ * The pictures are transparent, so the old one has to fade out while the new one fades in.
+ * A picture that is still loading (slow network) leaves the previous one on screen until it is ready.
  * At rest the character breathes gently (±2 pt) – subtle, and switched off with reduce-motion.
  */
 export function Illustration({
   source,
+  scenes = [],
   width,
   height,
   label,
 }: {
   source: number;
+  scenes?: number[];
   width: number;
   height: number;
   label: string;
 }) {
   const reduce = useReduceMotion();
-  const [layers, setLayers] = useState([{ key: 0, source }]);
-  const fade = useRef(new Animated.Value(1)).current;
   const breathe = useRef(new Animated.Value(0)).current;
-  const keyRef = useRef(0);
-  const startedRef = useRef(0);
+  const [ready, setReady] = useState<ReadonlySet<number>>(new Set());
+  const [shown, setShown] = useState(source);
+  // the picture being replaced stays mounted until its fade-out is over
+  const [leaving, setLeaving] = useState<number | null>(null);
 
-  const startFade = (key: number) => {
-    if (startedRef.current === key || key !== keyRef.current) return;
-    startedRef.current = key;
-    Animated.timing(fade, { toValue: 1, duration: reduce ? 0 : 280, easing: easeOut, useNativeDriver: native }).start(
-      ({ finished }) => finished && setLayers((l) => l.slice(-1)),
-    );
-  };
-
+  if (shown !== source && ready.has(source)) {
+    setLeaving(shown);
+    setShown(source);
+  }
   useEffect(() => {
-    if (layers[layers.length - 1].source === source) return;
-    keyRef.current += 1;
-    const key = keyRef.current;
-    setLayers((l) => [l[l.length - 1], { key, source }]);
-    fade.stopAnimation();
-    fade.setValue(0);
-    // safety net in case the load event never arrives
-    const t = setTimeout(() => startFade(key), 600);
+    if (leaving === null) return;
+    const t = setTimeout(() => setLeaving(null), SCENE_FADE + 100);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source]);
+  }, [leaving, shown]);
+
+  const onReady = useCallback((s: number) => setReady((r) => (r.has(s) ? r : new Set(r).add(s))), []);
+  const onGone = useCallback((s: number) => setReady((r) => new Set([...r].filter((x) => x !== s))), []);
 
   useEffect(() => {
     if (reduce) return;
@@ -97,6 +140,7 @@ export function Illustration({
   }, [reduce, breathe]);
 
   const translateY = breathe.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
+  const mounted = [...new Set([...scenes, source, shown, ...(leaving === null ? [] : [leaving])])];
 
   return (
     <View
@@ -105,27 +149,11 @@ export function Illustration({
       accessibilityRole="image"
       accessibilityLabel={label}
     >
-      {layers.map((layer, i) => {
-        const top = i === layers.length - 1 && layers.length > 1;
-        const scale = top ? fade.interpolate({ inputRange: [0, 1], outputRange: [1.02, 1] }) : 1;
-        return (
-          <Animated.View
-            key={layer.key}
-            style={[
-              StyleSheet.absoluteFill,
-              { opacity: top ? fade : 1, transform: [{ translateY }, { scale }] },
-            ]}
-          >
-            <Image
-              source={layer.source}
-              style={{ width, height }}
-              contentFit="contain"
-              transition={0}
-              onLoad={top ? () => startFade(layer.key) : undefined}
-            />
-          </Animated.View>
-        );
-      })}
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY }] }]}>
+        {mounted.map((s) => (
+          <Scene key={s} source={s} visible={s === shown} reduce={reduce} onReady={onReady} onGone={onGone} />
+        ))}
+      </Animated.View>
     </View>
   );
 }
@@ -145,7 +173,7 @@ export function PreloadImages({ sources }: { sources: number[] }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }} aria-hidden>
       {sources.map((s, i) => (
-        <Image key={i} source={s} style={{ width: 1, height: 1 }} cachePolicy="memory-disk" priority="low" />
+        <Image key={i} source={s} style={{ width: 1, height: 1 }} cachePolicy="memory-disk" priority="low" loading="eager" />
       ))}
     </View>
   );

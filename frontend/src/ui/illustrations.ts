@@ -95,8 +95,8 @@ export function resultImageFor(score: number): Source {
   return score >= 70 ? img.r_high : score >= 45 ? img.r_mid : img.r_low;
 }
 
-export function illustrationFor(questionId: string, optionId?: string): { source: Source; alt: string } {
+export function illustrationFor(questionId: string, optionId?: string): { source: Source; scenes: Source[]; alt: string } {
   const e = ILLUSTRATIONS[questionId];
-  if (!e) return { source: img.intro, alt: '' };
-  return { source: (optionId && e.byOption?.[optionId]) || e.default, alt: e.alt };
+  if (!e) return { source: img.intro, scenes: [], alt: '' };
+  return { source: (optionId && e.byOption?.[optionId]) || e.default, scenes: Object.values(e.byOption ?? {}), alt: e.alt };
 }

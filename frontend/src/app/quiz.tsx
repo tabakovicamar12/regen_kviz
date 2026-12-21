@@ -122,7 +122,7 @@ export default function QuizScreen() {
         </View>
 
         <View style={{ marginTop: px(33) }}>
-          <Illustration source={art.source} label={art.alt} width={px(353 * artScale)} height={px(263 * artScale)} />
+          <Illustration source={art.source} scenes={art.scenes} label={art.alt} width={px(353 * artScale)} height={px(263 * artScale)} />
           <PreloadImages sources={ALL_IMAGES} />
         </View>
 
