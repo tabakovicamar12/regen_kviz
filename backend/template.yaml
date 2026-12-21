@@ -88,6 +88,12 @@ Resources:
             ApiId: !Ref QuizApi
             Path: /{proxy+}
             Method: ANY
+        Docs:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuizApi
+            Path: /
+            Method: GET
 
   QuizLogs:
     Type: AWS::Logs::LogGroup

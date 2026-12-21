@@ -104,3 +104,23 @@ func TestLambdaAdapter(t *testing.T) {
 		t.Fatalf("headers: %v", res.Headers)
 	}
 }
+
+// The spec must describe every route the handler serves.
+func TestDocs(t *testing.T) {
+	h := newHandler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "swagger-ui") {
+		t.Fatalf("docs page: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/openapi.yaml", nil))
+	for _, path := range []string{"/sessions:", "/sessions/{id}:", "/sessions/{id}/answers/{questionId}:", "/sessions/{id}/result:", "/health:"} {
+		if !strings.Contains(rec.Body.String(), "\n  "+path+"\n") {
+			t.Errorf("spec is missing %s", path)
+		}
+	}
+	if code, _ := do(t, h, "GET", "/unknown", ""); code != http.StatusNotFound {
+		t.Fatalf("unknown path: %d", code)
+	}
+}

@@ -5,6 +5,7 @@
 //	PUT    /sessions/{id}/answers/{questionId} {"optionId": "..."}, idempotent
 //	GET    /sessions/{id}/result              409 until the quiz is finished
 //	DELETE /sessions/{id}                     erase the session, idempotent
+//	GET    /                                  Swagger UI (spec in openapi.yaml)
 package api
 
 import (
@@ -38,6 +39,8 @@ func New(svc *service.Service, log *slog.Logger) http.Handler {
 	mux.HandleFunc("DELETE /sessions/{id}", h.withSession(h.delete))
 	mux.HandleFunc("PUT /sessions/{id}/answers/{questionId}", h.withSession(h.answer))
 	mux.HandleFunc("GET /sessions/{id}/result", h.withSession(h.result))
+	mux.HandleFunc("GET /{$}", serveDocs)
+	mux.HandleFunc("GET /openapi.yaml", serveSpec)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

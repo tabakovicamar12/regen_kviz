@@ -3,7 +3,7 @@
 Spletni kviz o treningu in regeneraciji. V 2–3 minutah in brez registracije uporabnik odgovori na 11–12 vprašanj o spanju, treningu, počutju in stresu. Dobi oceno 0–100, ocene po področjih in 2–3 predloge, pri vsakem pa vidi, kateri odgovori so ga sprožili.
 
 - **Aplikacija:** https://regen-kviz.vercel.app
-- **API:** https://regen-kviz-api.vercel.app (npr. `GET /health`)
+- **API in Swagger:** https://regen-kviz-api.vercel.app (vse končne točke se da preizkusiti v brskalniku)
 
 | Del | Tehnologija | Mapa |
 |---|---|---|
@@ -57,6 +57,8 @@ Backend je v treh plasteh:
 | `PUT` | `/sessions/{id}/answers/{questionId}` | `{"optionId": "..."}`, idempotentno |
 | `GET` | `/sessions/{id}/result` | rezultat; `409 QUIZ_NOT_FINISHED`, dokler kviz ni končan |
 | `DELETE` | `/sessions/{id}` | izbriše sejo (gumb »Izbriši moje odgovore«) |
+
+Opis je v OpenAPI (`backend/internal/api/openapi.yaml`), na korenu API-ja (`GET /`) pa je Swagger UI za preizkus. Test preveri, da opis vsebuje vse poti.
 
 Napake vrnejo `{"code", "message"}`: `SESSION_NOT_FOUND` (404), `INVALID_QUESTION` / `INVALID_OPTION` (400), `STALE_REVISION` / `QUIZ_NOT_FINISHED` (409).
 

@@ -1,0 +1,233 @@
+openapi: 3.0.3
+info:
+  title: Regen kviz API
+  version: 1.0.0
+  description: |
+    Anonimni kviz o treningu in regeneraciji. Strežnik izbira vprašanja, preverja odgovore
+    in izračuna rezultat; frontend samo prikazuje.
+
+    **Preizkus:** `POST /sessions` → kopiraj `sessionId` → za `current.id` pošlji
+    `PUT /sessions/{id}/answers/{questionId}` z enim od `current.options[].id` → ponavljaj,
+    dokler `current` ni `null` → `GET /sessions/{id}/result`.
+tags:
+  - name: Seja
+  - name: Sistem
+paths:
+  /sessions:
+    post:
+      tags: [Seja]
+      summary: Nova anonimna seja
+      responses:
+        "201":
+          description: Seja z ustvarjenim prvim vprašanjem.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionState" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /sessions/{id}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [Seja]
+      summary: Stanje seje (nadaljevanje po osvežitvi strani)
+      responses:
+        "200":
+          description: Trenutno stanje.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionState" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Seja]
+      summary: Izbriše sejo in odgovore
+      description: Idempotentno; tudi neobstoječa seja vrne 204.
+      responses:
+        "204": { description: Izbrisano. }
+  /sessions/{id}/answers/{questionId}:
+    parameters:
+      - { $ref: "#/components/parameters/SessionId" }
+      - name: questionId
+        in: path
+        required: true
+        description: ID vprašanja, npr. `sleep_quality`.
+        schema: { type: string, pattern: "^[a-z0-9_]{1,40}$", example: sleep_quality }
+    put:
+      tags: [Seja]
+      summary: Odgovor na vprašanje
+      description: |
+        Idempotentno: enak odgovor znova ne spremeni `revision`. Sprememba prejšnjega odgovora
+        lahko spremeni pot (stari odgovori z druge veje se počistijo).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [optionId]
+              properties:
+                optionId: { type: string, example: rested }
+      responses:
+        "200":
+          description: Novo stanje z naslednjim vprašanjem.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionState" }
+        "400":
+          description: "`INVALID_QUESTION` ali `INVALID_OPTION`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: INVALID_OPTION, message: Neveljaven odgovor. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`STALE_REVISION`: hkratni zahtevki, osveži stanje in poskusi znova."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /sessions/{id}/result:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [Seja]
+      summary: Rezultat (ocena, področja, predlogi)
+      description: Ponovljiv; za iste odgovore vedno enak.
+      responses:
+        "200":
+          description: Rezultat.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`QUIZ_NOT_FINISHED`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: QUIZ_NOT_FINISHED, message: Kviz še ni končan. }
+  /health:
+    get:
+      tags: [Sistem]
+      summary: Preverjanje delovanja
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example: { status: ok }
+components:
+  parameters:
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: "`sessionId` iz `POST /sessions` (32 hex znakov)."
+      schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+  responses:
+    NotFound:
+      description: "`SESSION_NOT_FOUND`: seja ne obstaja, je potekla (48 h) ali je izbrisana."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: SESSION_NOT_FOUND, message: Seja ne obstaja ali je potekla. }
+    Internal:
+      description: "`INTERNAL`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: [SESSION_NOT_FOUND, INVALID_QUESTION, INVALID_OPTION, STALE_REVISION, QUIZ_NOT_FINISHED, INTERNAL]
+        message: { type: string }
+    Area:
+      type: string
+      enum: [sleep, training, wellbeing, stress]
+    Option:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        points: { type: integer, nullable: true, description: "null = odgovor vpliva samo na pot ali predloge" }
+    Question:
+      type: object
+      properties:
+        id: { type: string }
+        area: { $ref: "#/components/schemas/Area" }
+        kind: { type: string }
+        text: { type: string }
+        note: { type: string }
+        options:
+          type: array
+          items: { $ref: "#/components/schemas/Option" }
+        adaptive:
+          type: object
+          description: Samo pri dodatnih vprašanjih.
+          properties:
+            reason: { type: string }
+            chosenBy: { type: string, enum: [rules, ai] }
+    SessionState:
+      type: object
+      properties:
+        sessionId: { type: string }
+        revision: { type: integer, description: Poveča se ob vsakem sprejetem spremenjenem odgovoru. }
+        answers:
+          type: object
+          additionalProperties: { type: string }
+          description: questionId → optionId
+        current:
+          allOf: [{ $ref: "#/components/schemas/Question" }]
+          nullable: true
+          description: Naslednje vprašanje; `null`, ko je kviz končan.
+        position: { type: integer }
+        total: { type: integer, description: Ocena skupnega števila vprašanj (8–12). }
+        answeredPath:
+          type: array
+          items: { type: string }
+        history:
+          type: array
+          items: { $ref: "#/components/schemas/Question" }
+    Result:
+      type: object
+      properties:
+        sessionId: { type: string }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        areas:
+          type: array
+          items:
+            type: object
+            properties:
+              area: { $ref: "#/components/schemas/Area" }
+              label: { type: string }
+              score: { type: integer }
+        breakdown:
+          type: array
+          description: Kako je nastala ocena posameznega področja.
+          items: { type: object }
+        insights:
+          type: array
+          items: { type: object }
+        suggestions:
+          type: array
+          description: 2–3 predlogi, vsak s seznamom odgovorov, ki so ga sprožili (`because`).
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              body: { type: string }
+              because:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    questionId: { type: string }
+                    question: { type: string }
+                    answer: { type: string }
+        chosenBy: { type: string, enum: [rules, ai] }
+        whatIf:
+          type: array
+          description: Kako bi se ocena spremenila ob drugačnem odgovoru.
+          items: { type: object }
+        answerCode: { type: string, description: Kratka koda kombinacije odgovorov. }
