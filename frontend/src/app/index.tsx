@@ -4,9 +4,9 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { clearStoredSession, getStoredSessionId } from '../quiz/useQuizSession';
-import { Disclaimer, Illustration, NoteCard, PrimaryButton, SecondaryButton } from '../ui/components';
+import { Disclaimer, Illustration, NoteCard, PreloadImages, PrimaryButton, SecondaryButton } from '../ui/components';
 import { Clock, Heart, Lock } from '../ui/icons';
-import { INTRO_IMAGE } from '../ui/illustrations';
+import { ALL_IMAGES, INTRO_IMAGE } from '../ui/illustrations';
 import { color, font, useScale } from '../ui/theme';
 
 export default function Intro() {
@@ -63,7 +63,8 @@ export default function Intro() {
         ) : null}
 
         <View style={{ marginTop: px(28) }}>
-          <Illustration source={INTRO_IMAGE} label="Pot od lune do sonca med griči" width={px(380)} height={px(283)} />
+          <Illustration source={INTRO_IMAGE} label="Oseba na griču razpre roke proti soncu" width={px(380)} height={px(283)} />
+          <PreloadImages sources={ALL_IMAGES} />
         </View>
 
         <Text

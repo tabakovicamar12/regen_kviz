@@ -24,3 +24,7 @@ frontend/.env*.local
 regions.json
 assets/plates/
 frontend/AGENTS.md
+
+# illustration variants (generated alternatives, kept locally)
+assets/illustrations/variants/
+assets/illustrations/smeri/

@@ -41,7 +41,8 @@ const easeOut = Easing.bezier(0.16, 1, 0.3, 1);
 
 /**
  * The scene above the question. When the image changes (another answer),
- * the new picture fades in over the old one and settles with a small "settle" (1.03 → 1).
+ * the new picture fades in over the old one and settles with a small "settle" (1.02 → 1).
+ * The fade starts only once the new picture has loaded, so a tap never shows a pause and then a jump.
  * At rest the character breathes gently (±2 pt) – subtle, and switched off with reduce-motion.
  */
 export function Illustration({
@@ -60,15 +61,26 @@ export function Illustration({
   const fade = useRef(new Animated.Value(1)).current;
   const breathe = useRef(new Animated.Value(0)).current;
   const keyRef = useRef(0);
+  const startedRef = useRef(0);
+
+  const startFade = (key: number) => {
+    if (startedRef.current === key || key !== keyRef.current) return;
+    startedRef.current = key;
+    Animated.timing(fade, { toValue: 1, duration: reduce ? 0 : 280, easing: easeOut, useNativeDriver: native }).start(
+      ({ finished }) => finished && setLayers((l) => l.slice(-1)),
+    );
+  };
 
   useEffect(() => {
     if (layers[layers.length - 1].source === source) return;
     keyRef.current += 1;
-    setLayers((l) => [l[l.length - 1], { key: keyRef.current, source }]);
-    fade.setValue(reduce ? 1 : 0);
-    Animated.timing(fade, { toValue: 1, duration: 420, easing: easeOut, useNativeDriver: native }).start(() =>
-      setLayers((l) => l.slice(-1)),
-    );
+    const key = keyRef.current;
+    setLayers((l) => [l[l.length - 1], { key, source }]);
+    fade.stopAnimation();
+    fade.setValue(0);
+    // safety net in case the load event never arrives
+    const t = setTimeout(() => startFade(key), 600);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
 
@@ -95,7 +107,7 @@ export function Illustration({
     >
       {layers.map((layer, i) => {
         const top = i === layers.length - 1 && layers.length > 1;
-        const scale = top ? fade.interpolate({ inputRange: [0, 1], outputRange: [1.03, 1] }) : 1;
+        const scale = top ? fade.interpolate({ inputRange: [0, 1], outputRange: [1.02, 1] }) : 1;
         return (
           <Animated.View
             key={layer.key}
@@ -104,10 +116,37 @@ export function Illustration({
               { opacity: top ? fade : 1, transform: [{ translateY }, { scale }] },
             ]}
           >
-            <Image source={layer.source} style={{ width, height }} contentFit="contain" transition={0} />
+            <Image
+              source={layer.source}
+              style={{ width, height }}
+              contentFit="contain"
+              transition={0}
+              onLoad={top ? () => startFade(layer.key) : undefined}
+            />
           </Animated.View>
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * Renders every illustration once, invisibly and shortly after the screen appears,
+ * so the browser and the native image cache already hold them when an answer swaps the scene.
+ */
+export function PreloadImages({ sources }: { sources: number[] }) {
+  // wait until the visible screen has painted, so the warm-up never competes with the first image
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 700);
+    return () => clearTimeout(t);
+  }, []);
+  if (!ready) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }} aria-hidden>
+      {sources.map((s, i) => (
+        <Image key={i} source={s} style={{ width: 1, height: 1 }} cachePolicy="memory-disk" priority="low" />
+      ))}
     </View>
   );
 }

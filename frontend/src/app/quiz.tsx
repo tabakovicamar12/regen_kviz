@@ -11,12 +11,13 @@ import {
   ErrorBanner,
   Illustration,
   NoteCard,
+  PreloadImages,
   PrimaryButton,
   ProgressBar,
   ScaleInput,
 } from '../ui/components';
 import { ChevronLeft, Spark } from '../ui/icons';
-import { illustrationFor } from '../ui/illustrations';
+import { ALL_IMAGES, illustrationFor } from '../ui/illustrations';
 import { color, font, useScale } from '../ui/theme';
 
 /*
@@ -122,6 +123,7 @@ export default function QuizScreen() {
 
         <View style={{ marginTop: px(33) }}>
           <Illustration source={art.source} label={art.alt} width={px(353 * artScale)} height={px(263 * artScale)} />
+          <PreloadImages sources={ALL_IMAGES} />
         </View>
 
         <Enter id={q.id}>
