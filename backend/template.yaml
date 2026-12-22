@@ -21,6 +21,10 @@ Parameters:
   SessionTtlHours:
     Type: Number
     Default: 48
+  DynamoEndpoint:
+    Type: String
+    Default: ""
+    Description: Only for sam local (DynamoDB Local); empty = the real DynamoDB
 
 Globals:
   Function:
@@ -68,6 +72,7 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref QuizTable
+          AWS_ENDPOINT_URL_DYNAMODB: !Ref DynamoEndpoint
           AI_SELECTOR: !Ref AiSelector
           BEDROCK_REGION: !Ref BedrockRegion
           BEDROCK_MODEL: !Ref BedrockModel

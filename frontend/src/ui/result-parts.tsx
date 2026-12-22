@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
+import { shortDate, type Comparison } from '../quiz/progress';
 import type { AreaBreakdown, Insight, WhatIf } from '../quiz/types';
 import { useReduceMotion, webTransitions } from './components';
-import { ChevronDown, Trash } from './icons';
+import { Check, ChevronDown, Trash } from './icons';
 import { color, font, radius, useScale } from './theme';
 
 const pct = (w: number) => `${Math.round(w * 100)} %`;
@@ -386,6 +387,101 @@ export function InsightCard({ items, chosenBy }: { items: Insight[]; chosenBy: '
       {chosenBy === 'ai' && (
         <Text style={{ fontFamily: font.regular, fontSize: px(14), lineHeight: px(19), color: color.inkSoft }}>
           Povezave in predloge je za tvoje odgovore izbrala umetna inteligenca iz naše preverjene knjižnice.
+        </Text>
+      )}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ my step and the previous attempt
+
+/** Turns one suggestion into "my step"; pressing it again clears the choice. */
+export function StepButton({ chosen, title, onPress }: { chosen: boolean; title: string; onPress: () => void }) {
+  const { px } = useScale();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: chosen }}
+      aria-pressed={chosen}
+      accessibilityLabel={chosen ? `Moj korak: ${title}. Izbrano.` : `Izberi za svoj korak: ${title}`}
+      style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+        {
+          marginTop: px(16),
+          minHeight: 48,
+          paddingHorizontal: px(16),
+          borderRadius: px(16),
+          borderWidth: 1.5,
+          borderColor: chosen ? color.indigo : hovered || pressed ? '#C9C3EA' : color.border,
+          backgroundColor: chosen ? color.indigo : pressed ? color.selectedBg : hovered ? '#F1EFFB' : color.card,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: px(8),
+        },
+        hoverable,
+      ]}
+    >
+      {chosen && <Check size={px(18)} color={color.white} />}
+      <Text style={{ fontFamily: font.semibold, fontSize: px(16.5), color: chosen ? color.white : color.indigo }}>
+        {chosen ? 'Moj korak za ta teden' : 'To bo moj korak'}
+      </Text>
+    </Pressable>
+  );
+}
+
+function changeText(delta: number) {
+  if (delta > 0) return 'Lep napredek. Nadaljuj z majhnimi koraki.';
+  if (delta === 0) return 'Ocena je enaka kot zadnjič.';
+  return 'Ocena niha iz tedna v teden, zato en nižji rezultat še ne pomeni veliko.';
+}
+
+/** Score and areas next to the previous attempt on this device. */
+export function ComparisonCard({ data }: { data: Comparison }) {
+  const { px } = useScale();
+  return (
+    <View style={{ backgroundColor: color.card, borderRadius: px(radius.card), borderWidth: 1, borderColor: color.border, padding: px(22) }}>
+      <Text accessibilityRole="header" style={{ fontFamily: font.semibold, fontSize: px(19), color: color.ink }}>
+        V primerjavi z zadnjič ({shortDate(data.date)})
+      </Text>
+      <View
+        accessible
+        accessibilityLabel={`Prej ${data.from}, zdaj ${data.to}, sprememba ${signed(data.delta)}`}
+        style={{ marginTop: px(12), flexDirection: 'row', alignItems: 'center', gap: px(10) }}
+      >
+        <Text style={{ fontFamily: font.bold, fontSize: px(36), lineHeight: px(42), color: color.inkSoft, fontVariant: ['tabular-nums'] }}>{data.from}</Text>
+        <Text style={{ fontFamily: font.bold, fontSize: px(24), color: color.inkSoft }}>→</Text>
+        <Text style={{ fontFamily: font.bold, fontSize: px(36), lineHeight: px(42), color: color.indigo, fontVariant: ['tabular-nums'] }}>{data.to}</Text>
+        <Delta value={data.delta} />
+      </View>
+      <Text style={{ marginTop: px(6), fontFamily: font.regular, fontSize: px(16), lineHeight: px(23), color: color.inkSoft }}>{changeText(data.delta)}</Text>
+      <View style={{ marginTop: px(16), gap: px(10) }}>
+        {data.areas.map((a) => (
+          <View
+            key={a.area}
+            accessible
+            accessibilityLabel={`${a.label}: ${signed(a.delta)}`}
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontFamily: font.medium, fontSize: px(16.5), color: color.ink }}>{a.label}</Text>
+            <Delta value={a.delta} small />
+          </View>
+        ))}
+      </View>
+      {data.step && (
+        <Text
+          style={{
+            marginTop: px(16),
+            paddingTop: px(14),
+            borderTopWidth: 1,
+            borderTopColor: color.border,
+            fontFamily: font.regular,
+            fontSize: px(16),
+            lineHeight: px(23),
+            color: color.inkSoft,
+          }}
+        >
+          Tvoj korak: <Text style={{ fontFamily: font.semibold, color: color.ink }}>{data.step.title}</Text>
         </Text>
       )}
     </View>

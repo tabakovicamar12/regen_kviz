@@ -4,10 +4,11 @@ import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, Text, View,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { clearStoredSession, getStoredSessionId } from '../quiz/useQuizSession';
+import { clearProgress, compare, loadProgress, saveProgress, withResult, withStep, type Progress } from '../quiz/progress';
 import { ApiError, type QuizResult } from '../quiz/types';
 import { Disclaimer, ErrorBanner, Illustration, PrimaryButton, useReduceMotion } from '../ui/components';
 import { ArrowRight, Refresh } from '../ui/icons';
-import { DeleteAnswers, InsightCard, ScoreBreakdown, WhatIfPanel } from '../ui/result-parts';
+import { ComparisonCard, DeleteAnswers, InsightCard, ScoreBreakdown, StepButton, WhatIfPanel } from '../ui/result-parts';
 import { resultImageFor } from '../ui/illustrations';
 import { color, font, radius, useScale } from '../ui/theme';
 
@@ -23,6 +24,7 @@ export default function ResultScreen() {
   const { px, width, height } = useScale();
   const insets = useSafeAreaInsets();
   const [result, setResult] = useState<QuizResult | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [whatIfQ, setWhatIfQ] = useState<string>('');
   const scroll = useRef<ScrollViewInstance>(null);
@@ -33,7 +35,11 @@ export default function ResultScreen() {
     const id = await getStoredSessionId();
     if (!id) return router.replace('/');
     try {
-      setResult(await api.getResult(id));
+      const r = await api.getResult(id);
+      const p = withResult(await loadProgress(), r, new Date());
+      await saveProgress(p);
+      setProgress(p);
+      setResult(r);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'QUIZ_NOT_FINISHED') return router.replace('/quiz');
       if (e instanceof ApiError && e.code === 'SESSION_NOT_FOUND') return router.replace('/');
@@ -55,7 +61,15 @@ export default function ResultScreen() {
   const erase = async () => {
     await api.deleteSession(result!.sessionId);
     await clearStoredSession();
+    await clearProgress();
     router.replace('/?deleted=1');
+  };
+
+  const chooseStep = (step: { id: string; title: string }) => {
+    if (!progress) return;
+    const p = withStep(progress, step);
+    setProgress(p);
+    saveProgress(p);
   };
 
   const openWhatIf = (qid: string) => {
@@ -70,6 +84,8 @@ export default function ResultScreen() {
       </View>
     );
   }
+
+  const comparison = progress && compare(progress);
 
   return (
     <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: color.ground }} contentContainerStyle={{ alignItems: 'center' }}>
@@ -111,6 +127,12 @@ export default function ResultScreen() {
           {verdict(result.score)}
         </Text>
 
+        {comparison && (
+          <View style={{ marginTop: px(28) }}>
+            <ComparisonCard data={comparison} />
+          </View>
+        )}
+
         {/* how the answers affect each other */}
         <View style={{ marginTop: px(28) }}>
           <InsightCard items={result.insights} chosenBy={result.chosenBy} />
@@ -133,7 +155,7 @@ export default function ResultScreen() {
           {result.suggestions.length === 2 ? 'Dva predloga zate' : 'Trije predlogi zate'}
         </Text>
         <Text style={{ marginTop: px(6), fontFamily: font.regular, fontSize: px(17), lineHeight: px(24), color: color.inkSoft }}>
-          Splošne navade, s katerimi lahko začneš že jutri. Pri vsakem vidiš, kateri odgovori so ga sprožili.
+          Splošne navade, s katerimi lahko začneš že jutri. Izberi enega za svoj korak, čez teden dni pa reši kviz znova in primerjaj oceno.
         </Text>
 
         <View style={{ marginTop: px(18), gap: px(14) }}>
@@ -178,9 +200,13 @@ export default function ResultScreen() {
                   return target ? <WhatIfLink onPress={() => openWhatIf(target.questionId)} /> : null;
                 })()}
               </View>
+              <StepButton chosen={progress?.latest.step?.id === s.id} title={s.title} onPress={() => chooseStep({ id: s.id, title: s.title })} />
             </View>
           ))}
         </View>
+        <Text style={{ marginTop: px(12), fontFamily: font.regular, fontSize: px(14.5), lineHeight: px(20), color: color.inkSoft }}>
+          Tvoj korak in ocena se za primerjavo shranita samo v tej napravi.
+        </Text>
 
         {result.whatIf.length > 0 && (
           <View onLayout={(e) => (whatIfY.current = e.nativeEvent.layout.y)}>

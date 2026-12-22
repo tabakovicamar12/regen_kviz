@@ -7,12 +7,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
 	"github.com/tabakovicamar12/regen-kviz/backend/internal/quiz"
 )
 
-// Every store must behave the same. The Postgres run needs a database:
+// Every store must behave the same. The database runs need `docker compose up -d` and:
 //
-//	TEST_DATABASE_URL=postgres://... go test ./internal/store
+//	TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres
+//	TEST_DYNAMODB_ENDPOINT=http://localhost:8000
 func stores(t *testing.T) map[string]Store {
 	out := map[string]Store{"memory": NewMemory()}
 	if url := os.Getenv("TEST_DATABASE_URL"); url != "" {
@@ -22,7 +27,35 @@ func stores(t *testing.T) map[string]Store {
 		}
 		out["postgres"] = pg
 	}
+	if endpoint := os.Getenv("TEST_DYNAMODB_ENDPOINT"); endpoint != "" {
+		out["dynamodb"] = localDynamo(t, endpoint)
+	}
 	return out
+}
+
+// localDynamo creates a temporary table with the same key as in template.yaml.
+func localDynamo(t *testing.T, endpoint string) *Dynamo {
+	t.Helper()
+	ctx := context.Background()
+	db := dynamodb.New(dynamodb.Options{
+		Region:       "eu-central-1",
+		BaseEndpoint: aws.String(endpoint),
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{AccessKeyID: "local", SecretAccessKey: "local"}, nil
+		}),
+	})
+	table := aws.String("test-" + time.Now().Format("150405.000000"))
+	_, err := db.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:            table,
+		BillingMode:          types.BillingModePayPerRequest,
+		AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS}},
+		KeySchema:            []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: table}) })
+	return NewDynamo(db, *table)
 }
 
 func TestStoreContract(t *testing.T) {

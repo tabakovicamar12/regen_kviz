@@ -29,6 +29,9 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["8000:8000"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -41,9 +44,10 @@ jobs:
         run: go vet ./...
       - name: Točkovanje in razvejanje
         run: go test -race -count=1 -v ./internal/quiz
-      - name: API, seje in shramba (tudi PostgreSQL)
+      - name: API, seje in shramba (tudi PostgreSQL in DynamoDB)
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+          TEST_DYNAMODB_ENDPOINT: http://localhost:8000
         run: go test -race -count=1 -v ./internal/api ./internal/service ./internal/store
 
   infrastruktura:
@@ -84,5 +88,7 @@ jobs:
       - run: npm ci
       - name: Preverjanje tipov
         run: npm run typecheck
+      - name: Testi
+        run: npm test
       - name: Gradnja za splet
         run: npx expo export -p web

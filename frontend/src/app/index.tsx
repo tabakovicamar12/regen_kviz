@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { clearStoredSession, getStoredSessionId } from '../quiz/useQuizSession';
+import { clearProgress, loadProgress } from '../quiz/progress';
 import { Disclaimer, NoteCard, PreloadImages, PrimaryButton, SecondaryButton, WavingIllustration } from '../ui/components';
 import { Clock, Heart, Lock } from '../ui/icons';
 import { ALL_IMAGES, INTRO_IMAGE, INTRO_WAVE } from '../ui/illustrations';
@@ -13,10 +14,12 @@ export default function Intro() {
   const { px, width, height } = useScale();
   const insets = useSafeAreaInsets();
   const [resume, setResume] = useState<'none' | 'quiz' | 'result'>('none');
+  const [step, setStep] = useState<string | null>(null);
   const { deleted } = useLocalSearchParams<{ deleted?: string }>();
 
   // Unfinished session from before (e.g. after a refresh) -> offer to continue.
   useEffect(() => {
+    loadProgress().then((p) => setStep(p?.latest.step?.title ?? null));
     (async () => {
       const id = await getStoredSessionId();
       if (!id) return;
@@ -35,6 +38,11 @@ export default function Intro() {
     if (id) await api.deleteSession(id).catch(() => {});
     await clearStoredSession();
     router.push('/quiz');
+  };
+
+  const forgetStep = async () => {
+    await clearProgress();
+    setStep(null);
   };
 
   const facts = [
@@ -104,6 +112,15 @@ export default function Intro() {
         </View>
 
         <View style={{ flexGrow: 1, minHeight: px(32) }} />
+
+        {step ? (
+          <View style={{ marginBottom: px(16) }}>
+            <NoteCard>{`Tvoj korak: ${step}. Po kakšnem tednu reši kviz znova in primerjaj oceno.`}</NoteCard>
+            <Pressable onPress={forgetStep} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 44, paddingHorizontal: px(14), justifyContent: 'center' }}>
+              <Text style={{ fontFamily: font.medium, fontSize: px(15), color: color.inkSoft, textDecorationLine: 'underline' }}>Pozabi korak in pretekle ocene</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {resume === 'quiz' ? (
           <View style={{ gap: px(12) }}>

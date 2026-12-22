@@ -17,9 +17,9 @@ Spletni kviz o treningu in regeneraciji. V 2–3 minutah in brez registracije up
 
 ### Zakaj je objava na Vercelu in ne na AWS
 
-Naloga zahteva Go na AWS (Lambda + API Gateway). **Koda in infrastruktura za AWS sta v celoti pripravljeni**: `backend/template.yaml` (SAM), vstopna točka `backend/cmd/lambda`, shramba DynamoDB, `sam build` se uspešno izvede. Ni pa postavljena, ker odprtje AWS računa zahteva potrditev s plačilno kartico, ki je nisem mogel uporabiti.
+Naloga zahteva Go na AWS (Lambda + API Gateway). **Koda in infrastruktura za AWS sta v celoti pripravljeni**: `backend/template.yaml` (SAM), vstopna točka `backend/cmd/lambda`, shramba DynamoDB, `sam build` se uspešno izvede. Prevedeno Lambdo sem lokalno pognal v AWS-ovem okolju (`sam local` + DynamoDB Local) in prek nje izvedel cel kviz (glej [Lambda lokalno](#lambda-lokalno-brez-aws-računa)). V pravem AWS pa ni postavljena, ker odprtje AWS računa zahteva potrditev s plačilno kartico, ki je nisem mogel uporabiti.
 
-Zato teče ista Go koda kot strežniška funkcija na Vercelu, seje pa so v PostgreSQL (Neon). Razlika je samo v vstopni točki in shrambi. Logika (`internal/quiz`), primeri uporabe (`internal/service`) in HTTP plast (`internal/api`) so enaki, shramba pa je za vmesnikom `store.Store`, ki ima tri izvedbe: DynamoDB (AWS), PostgreSQL (Vercel/Neon) in pomnilnik (lokalno, testi). Vse tri prestanejo isti test pogodbe (`internal/store/store_test.go`).
+Zato teče ista Go koda kot strežniška funkcija na Vercelu, seje pa so v PostgreSQL (Neon). Razlika je samo v vstopni točki in shrambi. Logika (`internal/quiz`), primeri uporabe (`internal/service`) in HTTP plast (`internal/api`) so enaki, shramba pa je za vmesnikom `store.Store`, ki ima tri izvedbe: DynamoDB (AWS), PostgreSQL (Vercel/Neon) in pomnilnik (lokalno, testi). Vse tri prestanejo isti test pogodbe, DynamoDB na DynamoDB Local (`internal/store/store_test.go`).
 
 Za postavitev na AWS so potrebni samo še ukazi iz razdelka [Postavitev v AWS](#postavitev-v-aws); nato `ApiUrl` nastaviš kot `EXPO_PUBLIC_API_URL` frontenda.
 
@@ -31,7 +31,7 @@ Za postavitev na AWS so potrebni samo še ukazi iz razdelka [Postavitev v AWS](#
  │ Expo web (static)│ ───────────────► │ API Gateway HTTP API │ ───► │ Lambda (Go, arm64)       │
  │ samo prikaz      │ ◄─────────────── │ CORS, omejitev hitr. │      │  api      HTTP, validacija│
  └──────────────────┘                  └─────────────────────┘      │  service  seje, ponovitve │
-   hrani samo ID seje                                                 │  quiz     pot, točkovanje │
+   hrani ID seje, korak                                               │  quiz     pot, točkovanje │
                                                                       └──────┬─────────────┬─────┘
                                                                              │             │ (neobvezno, ≤ 2,5 s)
                                                                   ┌──────────▼───┐   ┌─────▼──────────────────┐
@@ -96,22 +96,58 @@ go test ./...
 | `quiz` (razvejanje) | veji po številu treningov, dolžina 8–12, menjava veje počisti stare odgovore, dodatno vprašanje je odvisno od odgovorov, zavrnitev neveljavnih odgovorov, ponovna izbira ob spremembi odgovora, AI: neznan ID, napaka in časovna omejitev vrnejo izbiro pravil |
 | `service` | osvežitev, dvojno pošiljanje, 8 hkratnih zahtevkov, potekle in izbrisane seje, predpomnjenje izbire AI med sejami |
 | `api` | celoten tok prek HTTP, neveljaven JSON, odvečna polja, prevelik zahtevek, Lambda adapter |
-| `store` | ista pogodba za vse shrambe: dvojno ustvarjanje, zastarel zapis (optimistično zaklepanje), brisanje, prva shranjena izbira zmaga. PostgreSQL se testira z `TEST_DATABASE_URL=postgres://... go test ./internal/store` |
+| `store` | ista pogodba za vse shrambe: dvojno ustvarjanje, zastarel zapis (optimistično zaklepanje), brisanje, prva shranjena izbira zmaga. PostgreSQL in DynamoDB potrebujeta bazo (spodaj) |
+| `quiz` (enakost) | 150 shranjenih kvizov (`testdata/parity.json`) mora dati enak rezultat; isto datoteko preveri tudi frontend, zato se pravila v Go in TypeScript ne morejo neopazno raziti |
 
-Preverjanje frontenda in predloge SAM:
+Shramba na pravih bazah (potrebuje Docker):
+
+```bash
+cd backend
+docker compose up -d
+TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres \
+TEST_DYNAMODB_ENDPOINT=http://localhost:8000 \
+go test ./internal/store
+```
+
+Frontend: enakost pravil s strežnikom ter shranjevanje koraka in primerjava s prejšnjim kvizom.
 
 ```bash
 cd frontend
 npm ci
+npm test
 npm run typecheck
-npx expo export -p web
-
-cd ../backend
-sam validate --lint --region eu-central-1
-sam build
 ```
 
-> **GitHub Actions:** testi se trenutno poganjajo lokalno. Potek za Actions je pripravljen (`.github/workflows/testi.yml`: Go testi s PostgreSQL, SAM in frontend), vendar se še ni izvedel, ker je moj GitHub račun zaklenjen zaradi težave s plačilnimi podatki in GitHub opravil ne zažene. Zato je nastavljen na ročni zagon. Ko bo račun odklenjen, bi ga vklopil ob vsakem pushu in pull requestu.
+### Lambda lokalno (brez AWS računa)
+
+SAM požene isto prevedeno Lambdo, ki bi šla v AWS (`provided.al2023`, arm64), za lokalnim API Gatewayem in z DynamoDB Local. Test `TestE2E` prek HTTP odigra cel kviz: pri vsakem vprašanju pošlje neveljaven odgovor, isti odgovor dvakrat in osveži stanje, na koncu preveri ponovljiv rezultat in brisanje.
+
+```bash
+cd backend
+docker compose up -d           # DynamoDB Local s tabelo
+sam validate --lint --region eu-central-1
+sam build
+export AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_DEFAULT_REGION=eu-central-1
+sam local start-api --warm-containers EAGER \
+  --parameter-overrides DynamoEndpoint=http://host.docker.internal:8000
+
+# v drugem terminalu
+API_URL=http://127.0.0.1:3000 go test ./internal/api -run E2E -count=1 -v
+```
+
+Izpis zadnjega zagona:
+
+```
+=== RUN   TestE2E
+    e2e_test.go:74: 11 questions, score 66
+--- PASS: TestE2E (52.31s)
+
+REPORT RequestId: e908208f-...  Duration: 9.72 ms  Billed Duration: 10 ms  Memory Size: 256 MB
+```
+
+Zahtevek v Lambdi traja okrog 10 ms; večino časa testa porabi `sam local`, ki za vsak klic posebej pripravi zagon.
+
+> **GitHub Actions:** testi se trenutno poganjajo lokalno. Potek za Actions je pripravljen (`.github/workflows/testi.yml`: Go testi s PostgreSQL in DynamoDB, SAM in frontend), vendar se še ni izvedel, ker je moj GitHub račun zaklenjen zaradi težave s plačilnimi podatki in GitHub opravil ne zažene. Zato je nastavljen na ročni zagon. Ko bo račun odklenjen, bi ga vklopil ob vsakem pushu in pull requestu.
 
 ### Postavitev na Vercel (trenutna objava)
 
@@ -179,7 +215,7 @@ Podrobnosti so v [`docs/adaptivna-vprasanja.md`](docs/adaptivna-vprasanja.md).
 
 | Primer | Rešitev |
 |---|---|
-| Osvežitev strani | frontend hrani samo ID seje, stanje dobi z `GET /sessions/{id}` |
+| Osvežitev strani | frontend od kviza hrani samo ID seje, stanje dobi z `GET /sessions/{id}` |
 | Dvojno poslan odgovor | `PUT` je idempotenten: enak odgovor ne spremeni stanja ali revizije, frontend pa med čakanjem blokira gumb |
 | Hkratni zahtevki | optimistično zaklepanje (pogojni zapis `version = :v` v DynamoDB), ob konfliktu se zahtevek ponovi na svežih podatkih |
 | Neveljaven vnos | preverjanje oblike (velikost, JSON brez odvečnih polj, vzorec ID-jev) in vsebine (vprašanje obstaja, je na trenutni poti, ni preskočeno, odgovor pripada vprašanju) |
@@ -234,10 +270,15 @@ erDiagram
 
 Podroben opis tabel, primer zapisa in preslikava v DynamoDB: [`docs/baza.md`](docs/baza.md).
 
+### Moj korak in primerjava
+
+Uporabnik lahko en predlog izbere za svoj korak. Ko kviz reši znova, vidi spremembo ocene in področij. To je edina stvar, ki jo hrani naprava in ne strežnik: ocene, izbrani korak in datum, brez odgovorov. Na strežniku bi za isto potreboval račun ali trajen ID osebe, česar naloga noče. Slabost je, da primerjave ni na drugi napravi.
+
 ### Zasebnost
 
 - Ni računov, imen, e-pošte, starosti ali lokacije; ID seje je naključen (128 bitov) in nima povezave z osebo.
 - Seja se izbriše po 48 urah ali takoj, ko uporabnik klikne »Izbriši moje odgovore«.
+- V brskalniku ostanejo ID seje, ocene zadnjih dveh kvizov in izbrani korak. Izbriše jih isti gumb ali »Pozabi korak in pretekle ocene« na začetnem zaslonu.
 - Dnevniki beležijo samo napake, ne odgovorov. Hranijo se 14 dni.
 - Na AWS so podatki v EU (`eu-central-1`), DynamoDB je šifriran. Trenutna objava (Vercel `iad1`, Neon `us-east-1`) teče v ZDA; za EU bi izbral regijo `fra1` in Neon bazo v `eu-central-1`. Neon podatke šifrira v mirovanju in prenosu (TLS).
 
@@ -255,11 +296,9 @@ Ta prototip ne zbira podatkov, ki bi identificirali osebo, zato ne obdeluje PHI.
 
 ## Nedokončani deli in kaj bi naredil naprej
 
-- **AWS ni postavljen** (razlog in postopek v razdelku »Zakaj je objava na Vercelu in ne na AWS«).
-- **Testi proti pravemu DynamoDB:** shramba za DynamoDB je napisana in uporabljena v Lambdi, testi pa jo pokrivajo samo prek skupnega vmesnika. PostgreSQL izvedba je preverjena s testom pogodbe na pravi Neon bazi; za DynamoDB bi enak test pognal na DynamoDB Local.
+- **AWS ni postavljen**, preverjen je samo lokalno. Dovoljenj IAM, CORS in omejitve hitrosti v pravem API Gatewayu zato še nisem preizkusil (razlog in postopek v razdelku »Zakaj je objava na Vercelu in ne na AWS«).
 - **AI v objavi ni vklopljen** (razlog: stroški, glej »AI izbira, pravila odločajo«). Pred vklopom bi na nekaj sto realnih kombinacijah odgovorov primerjal izbire AI in pravil ter izmeril zakasnitev; izbira mora biti v 2,5 s, sicer velja pravilo.
 - **Brez prave povezave do Bedrocka v testih:** izbira AI je testirana z nadomestki (napaka, časovna omejitev, neveljaven ID). Za kakovost izbir bi naredil majhen nabor primerov za ocenjevanje (eval).
-- **Pravila v dveh jezikih:** logika je v Go (strežnik) in TypeScript (mock za razvoj). Enakost sem preveril na 3000 naključnih kvizih, v produkciji pa bi mock odstranil ali pa enakost preverjal v CI.
 - **Predpomnilnik izbir nima roka trajanja.** Ob spremembi banke vprašanj se poveča `choiceVersion`, stari vnosi pa bi lahko dobili TTL.
 - **Samodejna postavitev:** potek testov za GitHub Actions je pripravljen, a se še ni izvedel (glej »Testi«), objava pa je ročna. Najprej bi vklopil teste ob vsakem pushu, nato postavitev ob združitvi v glavno vejo, ko testi uspejo.
 - **Opazovanje:** metrike (delež izbir AI proti pravilom, zakasnitve, napake) in alarmi v CloudWatch.
