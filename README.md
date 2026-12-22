@@ -1,5 +1,7 @@
 # Regen kviz
 
+[![Testi](https://github.com/tabakovicamar12/regen_kviz/actions/workflows/testi.yml/badge.svg?branch=main)](https://github.com/tabakovicamar12/regen_kviz/actions/workflows/testi.yml)
+
 Spletni kviz o treningu in regeneraciji. V 2–3 minutah in brez registracije uporabnik odgovori na 11–12 vprašanj o spanju, treningu, počutju in stresu. Dobi oceno 0–100, ocene po področjih in 2–3 predloge, pri vsakem pa vidi, kateri odgovori so ga sprožili.
 
 - **Aplikacija:** https://regen-kviz.vercel.app
@@ -97,6 +99,12 @@ go test ./...
 | `service` | osvežitev, dvojno pošiljanje, 8 hkratnih zahtevkov, potekle in izbrisane seje, predpomnjenje izbire AI med sejami |
 | `api` | celoten tok prek HTTP, neveljaven JSON, odvečna polja, prevelik zahtevek, Lambda adapter |
 | `store` | ista pogodba za vse shrambe: dvojno ustvarjanje, zastarel zapis (optimistično zaklepanje), brisanje, prva shranjena izbira zmaga. PostgreSQL se testira z `TEST_DATABASE_URL=postgres://... go test ./internal/store` |
+
+Ob vsakem pushu na `main` in ob vsakem pull requestu se testi zaženejo v GitHub Actions (`.github/workflows/testi.yml`), v treh vzporednih opravilih:
+
+- **Backend:** `gofmt`, `go vet` in vsi testi z detektorjem sočasnih dostopov (`-race`). Shramba se testira tudi na pravem PostgreSQL v vsebniku.
+- **Infrastruktura:** `sam validate --lint` in `sam build`, brez AWS poverilnic.
+- **Frontend:** preverjanje tipov in izvoz za splet.
 
 ### Postavitev na Vercel (trenutna objava)
 
@@ -246,5 +254,5 @@ Ta prototip ne zbira podatkov, ki bi identificirali osebo, zato ne obdeluje PHI.
 - **Brez prave povezave do Bedrocka v testih:** izbira AI je testirana z nadomestki (napaka, časovna omejitev, neveljaven ID). Za kakovost izbir bi naredil majhen nabor primerov za ocenjevanje (eval).
 - **Pravila v dveh jezikih:** logika je v Go (strežnik) in TypeScript (mock za razvoj). Enakost sem preveril na 3000 naključnih kvizih, v produkciji pa bi mock odstranil ali pa enakost preverjal v CI.
 - **Predpomnilnik izbir nima roka trajanja.** Ob spremembi banke vprašanj se poveča `choiceVersion`, stari vnosi pa bi lahko dobili TTL.
-- **CI/CD:** GitHub Actions za `go test`, `sam build` in samodejno postavitev ob združitvi v glavno vejo.
+- **Samodejna postavitev:** testi že tečejo v GitHub Actions, objava pa je še ročna. Dodal bi postavitev ob združitvi v glavno vejo, ko testi uspejo.
 - **Opazovanje:** metrike (delež izbir AI proti pravilom, zakasnitve, napake) in alarmi v CloudWatch.

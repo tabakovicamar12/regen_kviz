@@ -1,0 +1,91 @@
+name: Testi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Oblika kode
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Statična analiza
+        run: go vet ./...
+      - name: Točkovanje in razvejanje
+        run: go test -race -count=1 -v ./internal/quiz
+      - name: API, seje in shramba (tudi PostgreSQL)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 -v ./internal/api ./internal/service ./internal/store
+
+  infrastruktura:
+    name: Infrastruktura (SAM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AWS_DEFAULT_REGION: eu-central-1
+      SAM_CLI_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Preverjanje predloge
+        run: sam validate --lint
+      - name: Gradnja Lambde
+        run: sam build
+
+  frontend:
+    name: Frontend (Expo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Preverjanje tipov
+        run: npm run typecheck
+      - name: Gradnja za splet
+        run: npx expo export -p web
