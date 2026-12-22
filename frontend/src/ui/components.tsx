@@ -158,6 +158,44 @@ export function Illustration({
   );
 }
 
+/** Web: data saver or a 2G-class connection -> the start screen keeps the still. */
+const saveData = (() => {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
+  const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (!!c.saveData || /2g/.test(c.effectiveType ?? ''));
+})();
+
+/** Where the animated crop lies on the 848 × 636 still. */
+const WAVE_CROP = { left: '15.0943%', top: '3.7736%', width: '45.283%', height: '75.4717%' } as const;
+
+/**
+ * Start-screen picture: the character waves three times, then rests.
+ * Only the area around the character is animated, as an opaque crop on the `ground` colour laid over the still.
+ * That is about 3× fewer pixels per frame and no alpha to decode, so weaker phones keep up.
+ * The crop loads after the still; with reduce-motion or a slow connection only the still is used.
+ */
+export function WavingIllustration({ still, wave, width, height, label }: { still: number; wave: number; width: number; height: number; label: string }) {
+  const reduce = useReduceMotion();
+  const [stillReady, setStillReady] = useState(false);
+  const [waveReady, setWaveReady] = useState(false);
+  return (
+    <View style={{ width, height, alignSelf: 'center' }} accessible accessibilityRole="image" accessibilityLabel={label}>
+      <Image source={still} style={StyleSheet.absoluteFill} contentFit="contain" transition={0} loading="eager" priority="high" onLoad={() => setStillReady(true)} />
+      {stillReady && !reduce && !saveData ? (
+        <Image
+          source={wave}
+          style={[{ position: 'absolute', opacity: waveReady ? 1 : 0 }, WAVE_CROP]}
+          contentFit="fill"
+          transition={0}
+          loading="eager"
+          priority="low"
+          onLoad={() => setWaveReady(true)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * Renders every illustration once, invisibly and shortly after the screen appears,
  * so the browser and the native image cache already hold them when an answer swaps the scene.

@@ -87,7 +87,9 @@ export const ILLUSTRATIONS: Record<string, Entry> = {
   focus: { default: img.intro, alt: 'Oseba na griču razpre roke proti soncu' },
 };
 
-export const INTRO_IMAGE = img.intro;
+/** Start screen: the still shows at once, the waving crop is laid over it when loaded. */
+export const INTRO_IMAGE: Source = require('../../assets/illustrations/intro_3d.webp');
+export const INTRO_WAVE: Source = require('../../assets/illustrations/intro_3d_wave.webp');
 /** Every scene, so the start screen can warm the image cache before the quiz begins. */
 export const ALL_IMAGES: Source[] = Object.values(img);
 /** Result scene by score band: a calm evening of rest → ready at dawn → arms up on a sunny hilltop. */
