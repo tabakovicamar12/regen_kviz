@@ -87,6 +87,24 @@ function Scene({
   );
 }
 
+/** Gentle ±2 pt float while a scene is at rest. */
+function useBreathe(reduce: boolean) {
+  const breathe = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduce) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+        Animated.timing(breathe, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduce, breathe]);
+
+  return breathe.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
+}
+
 /**
  * The scene above the question. All `scenes` of the question are mounted up front and stacked,
  * so another answer only cross-fades two pictures that are already decoded.
@@ -108,7 +126,7 @@ export function Illustration({
   label: string;
 }) {
   const reduce = useReduceMotion();
-  const breathe = useRef(new Animated.Value(0)).current;
+  const translateY = useBreathe(reduce);
   const [ready, setReady] = useState<ReadonlySet<number>>(new Set());
   const [shown, setShown] = useState(source);
   // the picture being replaced stays mounted until its fade-out is over
@@ -127,19 +145,6 @@ export function Illustration({
   const onReady = useCallback((s: number) => setReady((r) => (r.has(s) ? r : new Set(r).add(s))), []);
   const onGone = useCallback((s: number) => setReady((r) => new Set([...r].filter((x) => x !== s))), []);
 
-  useEffect(() => {
-    if (reduce) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
-        Animated.timing(breathe, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [reduce, breathe]);
-
-  const translateY = breathe.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
   const mounted = [...new Set([...scenes, source, shown, ...(leaving === null ? [] : [leaving])])];
 
   return (
@@ -172,26 +177,29 @@ const WAVE_CROP = { left: '15.0943%', top: '3.7736%', width: '45.283%', height: 
  * Start-screen picture: the character waves three times, then rests.
  * Only the area around the character is animated, as an opaque crop on the `ground` colour laid over the still.
  * That is about 3× fewer pixels per frame and no alpha to decode, so weaker phones keep up.
- * The crop loads after the still; with reduce-motion or a slow connection only the still is used.
+ * The wave starts the moment the crop is loaded (its pause is at the end), and the scene floats from the start,
+ * so the switch from still to animation is not noticeable. With reduce-motion or a slow connection only the still is used.
  */
 export function WavingIllustration({ still, wave, width, height, label }: { still: number; wave: number; width: number; height: number; label: string }) {
   const reduce = useReduceMotion();
-  const [stillReady, setStillReady] = useState(false);
+  const translateY = useBreathe(reduce);
   const [waveReady, setWaveReady] = useState(false);
   return (
     <View style={{ width, height, alignSelf: 'center' }} accessible accessibilityRole="image" accessibilityLabel={label}>
-      <Image source={still} style={StyleSheet.absoluteFill} contentFit="contain" transition={0} loading="eager" priority="high" onLoad={() => setStillReady(true)} />
-      {stillReady && !reduce && !saveData ? (
-        <Image
-          source={wave}
-          style={[{ position: 'absolute', opacity: waveReady ? 1 : 0 }, WAVE_CROP]}
-          contentFit="fill"
-          transition={0}
-          loading="eager"
-          priority="low"
-          onLoad={() => setWaveReady(true)}
-        />
-      ) : null}
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY }] }]}>
+        <Image source={still} style={StyleSheet.absoluteFill} contentFit="contain" transition={0} loading="eager" priority="high" />
+        {!reduce && !saveData ? (
+          <Image
+            source={wave}
+            style={[{ position: 'absolute', opacity: waveReady ? 1 : 0 }, WAVE_CROP]}
+            contentFit="fill"
+            transition={0}
+            loading="eager"
+            priority="high"
+            onLoad={() => setWaveReady(true)}
+          />
+        ) : null}
+      </Animated.View>
     </View>
   );
 }
