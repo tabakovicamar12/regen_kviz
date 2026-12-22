@@ -59,6 +59,7 @@ export default function QuizScreen() {
   const artScale = (q.kind === 'choice' ? (q.options.length > 4 ? 0.7 : q.options.length > 3 ? 0.82 : 1) : 1) * tallBoost;
   const progress = quiz.position / quiz.total; // "I am on question 3 of 10" = 30 %
 
+  const backSize = Math.max(48, px(52));
   const onBack = () => {
     if (!quiz.back()) router.replace('/');
   };
@@ -80,25 +81,7 @@ export default function QuizScreen() {
       >
         {/* header: back, counter + area */}
         <View style={{ height: px(50), justifyContent: 'center' }}>
-          <Pressable
-            onPress={onBack}
-            accessibilityRole="button"
-            accessibilityLabel={quiz.position > 1 ? 'Prejšnje vprašanje' : 'Nazaj na začetek'}
-            hitSlop={12}
-            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-              position: 'absolute',
-              left: px(-13),
-              width: Math.max(44, px(44)),
-              height: Math.max(44, px(44)),
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: Math.max(22, px(22)),
-              backgroundColor: pressed ? color.selectedBg : hovered ? '#EFEDF8' : 'transparent',
-            })}
-          >
-            <ChevronLeft size={px(30)} color={color.indigo} strokeWidth={2.4} />
-          </Pressable>
-          <View style={{ alignItems: 'center' }} accessibilityRole="header">
+          <View pointerEvents="none" style={{ alignItems: 'center' }} accessibilityRole="header">
             <Text style={{ fontFamily: font.semibold, fontSize: px(23), color: color.ink, fontVariant: ['tabular-nums'] }}>
               {quiz.position}/{quiz.total}
             </Text>
@@ -115,6 +98,27 @@ export default function QuizScreen() {
               {q.adaptive ? ' · DODATNO' : ''}
             </Text>
           </View>
+          {/* after the counter: the counter row spans the full width and would otherwise cover the button */}
+          <Pressable
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel={quiz.position > 1 ? 'Prejšnje vprašanje' : 'Nazaj na začetek'}
+            hitSlop={8}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+              position: 'absolute',
+              left: px(-10),
+              width: backSize,
+              height: backSize,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: backSize / 2,
+              borderWidth: 1,
+              borderColor: color.border,
+              backgroundColor: pressed ? color.selectedBg : hovered ? '#EFEDF8' : color.card,
+            })}
+          >
+            <ChevronLeft size={px(30)} color={color.indigo} strokeWidth={2.4} />
+          </Pressable>
         </View>
 
         <View style={{ marginTop: px(25) }}>
