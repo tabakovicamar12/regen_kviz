@@ -1,7 +1,5 @@
 # Regen kviz
 
-[![Testi](https://github.com/tabakovicamar12/regen_kviz/actions/workflows/testi.yml/badge.svg?branch=main)](https://github.com/tabakovicamar12/regen_kviz/actions/workflows/testi.yml)
-
 Spletni kviz o treningu in regeneraciji. V 2–3 minutah in brez registracije uporabnik odgovori na 11–12 vprašanj o spanju, treningu, počutju in stresu. Dobi oceno 0–100, ocene po področjih in 2–3 predloge, pri vsakem pa vidi, kateri odgovori so ga sprožili.
 
 - **Aplikacija:** https://regen-kviz.vercel.app
@@ -100,11 +98,20 @@ go test ./...
 | `api` | celoten tok prek HTTP, neveljaven JSON, odvečna polja, prevelik zahtevek, Lambda adapter |
 | `store` | ista pogodba za vse shrambe: dvojno ustvarjanje, zastarel zapis (optimistično zaklepanje), brisanje, prva shranjena izbira zmaga. PostgreSQL se testira z `TEST_DATABASE_URL=postgres://... go test ./internal/store` |
 
-Ob vsakem pushu na `main` in ob vsakem pull requestu se testi zaženejo v GitHub Actions (`.github/workflows/testi.yml`), v treh vzporednih opravilih:
+Preverjanje frontenda in predloge SAM:
 
-- **Backend:** `gofmt`, `go vet` in vsi testi z detektorjem sočasnih dostopov (`-race`). Shramba se testira tudi na pravem PostgreSQL v vsebniku.
-- **Infrastruktura:** `sam validate --lint` in `sam build`, brez AWS poverilnic.
-- **Frontend:** preverjanje tipov in izvoz za splet.
+```bash
+cd frontend
+npm ci
+npm run typecheck
+npx expo export -p web
+
+cd ../backend
+sam validate --lint --region eu-central-1
+sam build
+```
+
+> **GitHub Actions:** testi se trenutno poganjajo lokalno. Potek za Actions je pripravljen (`.github/workflows/testi.yml`: Go testi s PostgreSQL, SAM in frontend), vendar se še ni izvedel, ker je moj GitHub račun zaklenjen zaradi težave s plačilnimi podatki in GitHub opravil ne zažene. Zato je nastavljen na ročni zagon. Ko bo račun odklenjen, bi ga vklopil ob vsakem pushu in pull requestu.
 
 ### Postavitev na Vercel (trenutna objava)
 
@@ -254,5 +261,5 @@ Ta prototip ne zbira podatkov, ki bi identificirali osebo, zato ne obdeluje PHI.
 - **Brez prave povezave do Bedrocka v testih:** izbira AI je testirana z nadomestki (napaka, časovna omejitev, neveljaven ID). Za kakovost izbir bi naredil majhen nabor primerov za ocenjevanje (eval).
 - **Pravila v dveh jezikih:** logika je v Go (strežnik) in TypeScript (mock za razvoj). Enakost sem preveril na 3000 naključnih kvizih, v produkciji pa bi mock odstranil ali pa enakost preverjal v CI.
 - **Predpomnilnik izbir nima roka trajanja.** Ob spremembi banke vprašanj se poveča `choiceVersion`, stari vnosi pa bi lahko dobili TTL.
-- **Samodejna postavitev:** testi že tečejo v GitHub Actions, objava pa je še ročna. Dodal bi postavitev ob združitvi v glavno vejo, ko testi uspejo.
+- **Samodejna postavitev:** potek testov za GitHub Actions je pripravljen, a se še ni izvedel (glej »Testi«), objava pa je ročna. Najprej bi vklopil teste ob vsakem pushu, nato postavitev ob združitvi v glavno vejo, ko testi uspejo.
 - **Opazovanje:** metrike (delež izbir AI proti pravilom, zakasnitve, napake) in alarmi v CloudWatch.
